@@ -1,51 +1,44 @@
-const CACHE_NAME = 'bunlogic-pwa-v3';
-const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
-
+const scope = self.registration.scope;
+const key = 'bunlogic-pwa-v5-' + new URL(scope).pathname;
+const index = new URL('index.html', scope).href;
+const assets = ['manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable-512.png'].map(file=>new URL(file,scope).href);
 self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(CORE))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(key);
+    await cache.add(new Request(index,{cache:'reload'}));
+    await Promise.all(assets.map(url => cache.add(new Request(url,{cache:'reload'})).catch(()=>{})));
+    await self.skipWaiting();
+  })());
 });
-
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key.startsWith('bunlogic-pwa-') && key !== CACHE_NAME).map(key => caches.delete(key))))
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const old = ['bunlogic-pwa-v1','bunlogic-pwa-v2','bunlogic-pwa-v3','bunlogic-pwa-v4'];
+    for (const name of await caches.keys()) {
+      if (!old.includes(name)) continue;
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) if (req.url.startsWith(scope)) await cache.delete(req);
+      if (!(await cache.keys()).length) await caches.delete(name);
+    }
+    await self.clients.claim();
+  })());
 });
-
 self.addEventListener('fetch', event => {
-  const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-
-  const url = new URL(req.url);
-  const isAppPage = req.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/');
-
-  if (isAppPage) {
-    // Always try the published page first so GitHub Pages updates appear on iPhone.
-    event.respondWith(
-      fetch(req).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
-        }
-        return response;
-      }).catch(() => caches.match(req).then(cached => cached || caches.match('./index.html')))
-    );
-    return;
-  }
-
-  // Static assets remain cache-first for reliable offline launch.
-  event.respondWith(
-    caches.match(req).then(cached => cached || fetch(req).then(response => {
-      if (response.ok) {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
-      }
+  const request = event.request;
+  if (request.method !== 'GET' || !request.url.startsWith(scope)) return;
+  const url = new URL(request.url);
+  url.hash = url.search = '';
+  const page = url.href === scope || url.href === index;
+  if (!page && !assets.includes(url.href)) return;
+  const entry = page ? index : url.href;
+  event.respondWith((async () => {
+    const cache = await caches.open(key);
+    try {
+      const response = await fetch(request,{cache:'no-cache'});
+      if (!response.ok) return (await cache.match(entry)) || response;
+      if (response.status === 200) await cache.put(entry,response.clone()).catch(()=>{});
       return response;
-    }).catch(() => caches.match('./index.html')))
-  );
+    } catch (error) {
+      return (await cache.match(entry)) || Response.error();
+    }
+  })());
 });
