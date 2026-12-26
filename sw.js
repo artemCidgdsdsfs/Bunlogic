@@ -1,5 +1,5 @@
 const scope = self.registration.scope;
-const key = 'bunlogic-pwa-v5-' + new URL(scope).pathname;
+const key = 'bunlogic-pwa-v6-' + new URL(scope).pathname;
 const index = new URL('index.html', scope).href;
 const assets = ['manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable-512.png'].map(file=>new URL(file,scope).href);
 self.addEventListener('install', event => {
